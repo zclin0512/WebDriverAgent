@@ -1,17 +1,24 @@
-name: Build WDA IPA for Sideloadly
+name: Build WDA IPA for iOS 16 (Sideloadly)
 
 on:
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-14
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check Xcode
-        run: xcodebuild -version
+      - name: Select Xcode (prefer 15.x for iOS 16)
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          if [ -d "/Applications/Xcode_15.4.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
+          elif [ -d "/Applications/Xcode_15.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_15.2.app/Contents/Developer
+          fi
+          xcodebuild -version
 
       - name: Build WebDriverAgentRunner (iOS Device)
         run: |
@@ -26,24 +33,21 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
-      - name: Prepare Signatures and Package WebDriverAgent.ipa
+      - name: Clean dSYM and Package WebDriverAgent.ipa
         run: |
           set -e
           APP="build_output/Build/Products/Release-iphoneos/WebDriverAgentRunner-Runner.app"
 
-          # 清理与真机系统冲突的 XCTest 框架副本
-          rm -rf "$APP/Frameworks/XC"*.framework
+          # 只清理会导致 Sideloadly 报 -40 错的调试符号目录，完整保留 Frameworks/XC*.framework
+          find "$APP" -name "*.dSYM" -exec rm -rf {} +
 
-          # 自内向外写入基础签名结构，避免重签工具跳过嵌套 PlugIns/*.xctest
+          # 自内向外写入基础签名段，确保 Sideloadly 递归重签 Frameworks 与 PlugIns/*.xctest
           if [ -d "$APP/Frameworks" ]; then
             find "$APP/Frameworks" -maxdepth 1 -name "*.framework" -exec codesign --force --sign - {} \;
             find "$APP/Frameworks" -maxdepth 1 -name "*.dylib" -exec codesign --force --sign - {} \;
           fi
           codesign --force --sign - "$APP/PlugIns/WebDriverAgentRunner.xctest"
           codesign --force --sign - "$APP"
-
-          # 验证 PlugIns/WebDriverAgentRunner.xctest 已生成签名段
-          codesign -dv --verbose=2 "$APP/PlugIns/WebDriverAgentRunner.xctest"
 
           mkdir -p Payload
           cp -R "$APP" Payload/
