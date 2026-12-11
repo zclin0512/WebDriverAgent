@@ -1,0 +1,40 @@
+name: Build Unsigned WDA IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Xcode
+        run: xcodebuild -version
+
+      - name: Build WebDriverAgentRunner (iOS Device)
+        run: |
+          xcodebuild build-for-testing \
+            -project WebDriverAgent.xcodeproj \
+            -scheme WebDriverAgentRunner \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build_output \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package WebDriverAgent.ipa
+        run: |
+          mkdir -p Payload
+          cp -R build_output/Build/Products/Release-iphoneos/WebDriverAgentRunner-Runner.app Payload/
+          zip -qry WebDriverAgent.ipa Payload
+          ls -lh WebDriverAgent.ipa
+
+      - name: Upload WebDriverAgent.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebDriverAgent-ipa
+          path: WebDriverAgent.ipa
